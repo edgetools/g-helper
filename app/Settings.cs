@@ -756,6 +756,7 @@ namespace GHelper
             if (m.Msg == NativeMethods.WM_POWERBROADCAST && m.WParam == (IntPtr)NativeMethods.PBT_APMSUSPEND)
             {
                 Logger.WriteLine("System Suspend");
+                LinkedFans.Pause("suspend");
                 GPUModeControl.suspended = true;
                 Program.modeControl.SleepReset();
                 m.Result = (IntPtr)1;
@@ -788,6 +789,7 @@ namespace GHelper
                     {
                         case 0:
                             Logger.WriteLine("Lid Closed");
+                            LinkedFans.Pause("lid closed");
                             BatteryControl.AutoBattery();
                             InputDispatcher.lidClose = AniMatrixControl.lidClose = true;
                             Aura.ApplyBrightness(0, "Lid");
@@ -814,6 +816,7 @@ namespace GHelper
                     {
                         case 0:
                             Logger.WriteLine("Monitor Power Off");
+                            LinkedFans.Pause("display off");
                             Aura.SleepBrightness();
                             XGM.NotifyShutdown();
                             Program.hardwareOverlay?.SuspendForDisplayOff();
@@ -823,6 +826,7 @@ namespace GHelper
                             GPUModeControl.suspended = false;
                             Thread.Sleep(1000);
                             if (!Program.SetAutoModes(wakeup: true)) BatteryControl.AutoBattery();
+                            LinkedFans.Resume("display on");
                             Task.Delay(2000).ContinueWith(_ => InputDispatcher.InitFNLock());
                             PeripheralsProvider.RestoreKeyboardLighting();
                             Program.hardwareOverlay?.ResumeForDisplayOn();

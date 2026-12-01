@@ -288,12 +288,22 @@ public static class AppConfig
                 break;
         }
 
+        // Linked fans: separate CPU curve while the dGPU is disabled (Eco), since an enabled dGPU adds a lot of heat
+        // even when idle. The GPU curve has no input in Eco (no NVIDIA temperature), so only the CPU curve is split.
+        if (device == AsusFan.CPU && paramName == "fan_profile" && GHelper.Fan.LinkedFans.IsEcoCurve)
+            return paramName + "_cpu_eco_" + mode;
+
         return paramName + "_" + name + "_" + mode;
     }
 
     public static byte[] GetFanConfig(AsusFan device)
     {
         string curveString = GetString(GgetParamName(device));
+
+        // First use of the Eco CPU curve: start from the regular one (saved under the Eco key on first edit/load)
+        if (curveString is null && device == AsusFan.CPU && GHelper.Fan.LinkedFans.IsEcoCurve)
+            curveString = GetString("fan_profile_cpu_" + Modes.GetCurrent());
+
         byte[] curve = { };
 
         if (curveString is not null)

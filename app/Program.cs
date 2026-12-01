@@ -47,7 +47,12 @@ namespace GHelper
         {
             Application.SetHighDpiMode(HighDpiMode.SystemAware);
 
-            AppDomain.CurrentDomain.UnhandledException += (s, e) => Logger.WriteLine("Unhandled: " + e.ExceptionObject);
+            AppDomain.CurrentDomain.UnhandledException += (s, e) =>
+            {
+                Logger.WriteLine("Unhandled: " + e.ExceptionObject);
+                if (e.IsTerminating) try { GHelper.Fan.LinkedFans.Shutdown("crash"); } catch { }
+            };
+            AppDomain.CurrentDomain.ProcessExit += (s, e) => { try { GHelper.Fan.LinkedFans.Shutdown("process exit"); } catch { } };
             TaskScheduler.UnobservedTaskException += (s, e) => { Logger.WriteLine("Unobserved: " + e.Exception); e.SetObserved(); };
 
             string action = "";
@@ -56,6 +61,13 @@ namespace GHelper
             if (action == "charge")
             {
                 Charge();
+                return;
+            }
+
+            // Failsafe process for linked fan control; must return before CheckAlreadyRunning (which closes other instances).
+            if (action == GHelper.Fan.FanWatchdog.Arg)
+            {
+                GHelper.Fan.FanWatchdog.Run();
                 return;
             }
 
@@ -229,6 +241,7 @@ namespace GHelper
 
         private static void SystemEvents_SessionEnding(object sender, SessionEndingEventArgs e)
         {
+            GHelper.Fan.LinkedFans.Pause("session ending");
             gpuControl.StandardModeFix();
             modeControl.ShutdownReset();
             BatteryControl.AutoBattery();
@@ -474,6 +487,8 @@ namespace GHelper
 
         static void OnExit(object sender, EventArgs e)
         {
+            GHelper.Fan.LinkedFans.Shutdown("exit");
+
             if (trayIcon is not null)
             {
                 trayIcon.Visible = false;

@@ -126,7 +126,7 @@ namespace GHelper.Fan
         {
             if (value < 0) return null;
 
-            if (value > GetFanMax(device) && value <= INADEQUATE_MAX) SetFanMax(device, value);
+            if (value > GetFanMax(device) && value <= INADEQUATE_MAX && !LinkedFans.IsEngaged) SetFanMax(device, value);
 
             if (fanRpm)
                 return (value * 100).ToString() + "RPM";

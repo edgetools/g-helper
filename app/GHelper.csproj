@@ -78,6 +78,10 @@
     <EmbeddedResource Include="Pawn\IntelMSR.bin">
       <LogicalName>GHelper.IntelMSR.bin</LogicalName>
     </EmbeddedResource>
+    <!-- Official signed PawnIO.Modules 0.2.12 LpcIO.bin (sha256 b3896a1c...7eb45e), used by linked fan control -->
+    <EmbeddedResource Include="Pawn\LpcIO.bin">
+      <LogicalName>GHelper.LpcIO.bin</LogicalName>
+    </EmbeddedResource>
   </ItemGroup>
 
 	<Target Name="KillRunningGHelper" BeforeTargets="Build" Condition="'$(GITHUB_ACTIONS)'!='true'">

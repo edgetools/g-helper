@@ -289,6 +289,8 @@ namespace GHelper.Mode
                 XGM.Reset();
             }
 
+            GHelper.Fan.LinkedFans.Apply("fans");
+
             SetModeLabel();
 
         }

@@ -68,6 +68,7 @@ namespace GHelper.Gpu
 
             AppConfig.Set("gpu_mode", gpuMode);
             settings.VisualiseGPUMode(gpuMode);
+            GHelper.Fan.LinkedFans.OnGpuModeChanged();
 
             Aura.CustomRGB.ApplyGPUColor(gpuMode);
 

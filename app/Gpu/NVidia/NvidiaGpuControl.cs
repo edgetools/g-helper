@@ -97,6 +97,17 @@ public class NvidiaGpuControl : IGpuControl
         return gpuSensor?.CurrentTemperature;
     }
 
+    /// <summary>
+    /// Core temperature only while the driver reports the GPU powered; null when it's asleep or off.
+    /// Never returns a cached value, so a GPU that powered down can't keep fans high on a stale reading.
+    /// </summary>
+    public int? GetActiveTemperature()
+    {
+        if (GetGpuState() != GpuState.Active) return null;
+        try { return ReadCurrentTemperature(); }
+        catch { return null; }
+    }
+
     private Task<int?>? _readTask;
 
     public int? GetCurrentTemperature()

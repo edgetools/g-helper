@@ -37,6 +37,7 @@ namespace GHelper
         ModeControl modeControl = Program.modeControl;
 
         FanSensorControl fanSensorControl;
+        RCheckBox checkLinkFans = new RCheckBox();
 
         static int gpuPowerBase = 0;
         static bool isGPUPower => gpuPowerBase > 0;
@@ -299,6 +300,8 @@ namespace GHelper
             checkFanClamp.Checked = clampFanDots;
             checkFanClamp.Click += CheckFanClamp_Click;
 
+            InitLinkFans();
+
             ToggleNavigation(0);
 
             if (!Program.acpi.IsSupported(AsusACPI.DevsCPUFanCurve)) buttonCalibrate.Visible = false;
@@ -327,6 +330,72 @@ namespace GHelper
             chartXGM.AccessibleName = "XG Mobile fan curve";
         }
 
+        // Linked fan control: both fans follow whichever curve (CPU curve on CPU temp, GPU curve on real GPU temp)
+        // asks for more. Needs PawnIO; G-Helper then drives the fans directly, see Fan/LinkedFans.cs.
+        private void InitLinkFans()
+        {
+            checkLinkFans.AutoSize = true;
+            checkLinkFans.Name = "checkLinkFans";
+            checkLinkFans.TabStop = false;
+            checkLinkFans.Text = "Link fans";
+            checkLinkFans.UseVisualStyleBackColor = false;
+            checkLinkFans.Checked = LinkedFans.IsEnabled;
+            checkLinkFans.Visible = ModeControl.IsPawnInstalled() && Program.acpi.IsSupported(AsusACPI.DevsCPUFanCurve);
+            checkLinkFans.Click += CheckLinkFans_Click;
+            panelFans.Controls.Add(checkLinkFans);
+            checkLinkFans.BringToFront();
+
+            // Top-right of the CPU chart, mirroring "Clamp to Grid" on the left, clear of the centered chart title.
+            checkLinkFans.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            void Place()
+            {
+                checkLinkFans.Font = checkFanClamp.Font;
+                checkLinkFans.Padding = checkFanClamp.Padding;
+                checkLinkFans.Location = new Point(panelFans.ClientSize.Width - panelFans.Padding.Right - checkLinkFans.Width - checkFanClamp.Left, checkFanClamp.Top);
+            }
+            Place();
+            Load += (_, _) => Place();
+            panelFans.SizeChanged += (_, _) => Place();
+            checkFanClamp.LocationChanged += (_, _) => Place();
+            checkLinkFans.SizeChanged += (_, _) => Place();
+
+            var tip = new ToolTip();
+            tip.SetToolTip(checkLinkFans, "Both fans follow whichever curve asks for more: the CPU curve on CPU temperature or the GPU curve on the real GPU temperature. 100% means full speed.");
+        }
+
+        private void CheckLinkFans_Click(object? sender, EventArgs e)
+        {
+            bool enabled = checkLinkFans.Checked;
+            bool calibrate = false;
+
+            if (enabled && (LinkedFans.GetDutyMap(0).Length == 0 || LinkedFans.GetDutyMap(1).Length == 0))
+            {
+                var answer = MessageBox.Show(
+                    "Link fans needs a one-time calibration to learn your fans' real speeds." + Environment.NewLine + Environment.NewLine +
+                    "It takes about a minute: both fans start at full speed and step down to 20% while G-Helper measures them." + Environment.NewLine + Environment.NewLine +
+                    "Calibrate now?",
+                    "Link fans", MessageBoxButtons.OKCancel, MessageBoxIcon.Information);
+
+                if (answer != DialogResult.OK)
+                {
+                    checkLinkFans.Checked = false;
+                    return;
+                }
+                calibrate = true;
+            }
+
+            LabelFansResult("");
+            if (calibrate) buttonCalibrate.Enabled = false;
+
+            Task.Run(() =>
+            {
+                LinkedFans.SetEnabled(enabled);
+                if (calibrate) LinkedFans.CalibrateAsync(LabelFansResult).Wait();
+                Program.settingsForm.FansInit();   // curves/titles change with linked mode (Eco CPU curve)
+                InitAxis();
+            });
+        }
+
         private void CheckFanClamp_Click(object? sender, EventArgs e)
         {
             clampFanDots = checkFanClamp.Checked;
@@ -341,6 +410,14 @@ namespace GHelper
         private void ButtonCalibrate_Click(object? sender, EventArgs e)
         {
             buttonCalibrate.Enabled = false;
+
+            if (LinkedFans.IsEnabled)
+            {
+                // Linked mode: measure real RPM per duty step instead of the firmware's curve-mode ceiling.
+                LinkedFans.CalibrateAsync(LabelFansResult).ContinueWith(_ => InitAxis());
+                return;
+            }
+
             fanSensorControl.StartCalibration();
         }
 
@@ -820,10 +897,10 @@ namespace GHelper
             if (percentage == 0) return "OFF";
 
             int Min = FanSensorControl.GetFanMin(device);
-            int Max = FanSensorControl.GetFanMax(device);
+            int maxRpm = LinkedFans.CurveMaxRpm(device) ?? FanSensorControl.GetFanMax(device) * 100;
 
             if (fanRpm)
-                return (200 * Math.Floor((float)(Min * 100 + (Max - Min) * percentage) / 200)).ToString() + unit;
+                return (200 * Math.Floor((Min * 100 + (maxRpm - Min * 100) * percentage / 100f) / 200)).ToString() + unit;
             else
                 return percentage + "%";
         }
@@ -861,9 +938,11 @@ namespace GHelper
             {
                 case AsusFan.CPU:
                     title = Properties.Strings.FanProfileCPU + scale;
+                    if (LinkedFans.IsEnabled) title += LinkedFans.IsEcoCurve ? " - Eco" : " - dGPU on";
                     break;
                 case AsusFan.GPU:
                     title = Properties.Strings.FanProfileGPU + scale;
+                    if (LinkedFans.IsEcoCurve) title += " - not used in Eco";
                     break;
                 case AsusFan.Mid:
                     title = Properties.Strings.FanProfileMid + scale;
@@ -1261,6 +1340,11 @@ namespace GHelper
                 seriesMid.Color = Color.Gray;
                 seriesXGM.Color = Color.Gray;
             }
+
+            // Linked + Eco: the GPU curve has no temperature to follow, so it can't be edited and is greyed out
+            bool ecoCurves = LinkedFans.IsEcoCurve;
+            chartGPU.Enabled = !ecoCurves;
+            if (ecoCurves) seriesGPU.Color = Color.Gray;
 
             InitHysteresis();
 
