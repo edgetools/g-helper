@@ -100,6 +100,13 @@ public class Startup
                         }
                     }
 
+                    // G-Helper requires admin, and a task without highest privileges can't start it.
+                    if (task.Definition.Principal.RunLevel != TaskRunLevel.Highest && ProcessHelper.IsUserAdministrator())
+                    {
+                        Logger.WriteLine("Startup task lacks highest privileges");
+                        needsReschedule = true;
+                    }
+
                     if (needsReschedule)
                     {
                         if (task.Definition.Principal.RunLevel == TaskRunLevel.Highest && !ProcessHelper.IsUserAdministrator())
