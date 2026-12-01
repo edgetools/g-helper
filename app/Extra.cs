@@ -439,6 +439,7 @@ namespace GHelper
             checkUSBC.Checked = AppConfig.Is("optimized_usbc");
             checkUSBC.CheckedChanged += CheckUSBC_CheckedChanged;
 
+            sliderBrightness.Max = Aura.MaxLevel;
             sliderBrightness.Value = InputDispatcher.GetBacklight();
             sliderBrightness.AccessibleName = Properties.Strings.LaptopBacklight + ": " + sliderBrightness.Value;
             sliderBrightness.ValueChanged += SliderBrightness_ValueChanged;
@@ -759,10 +760,7 @@ namespace GHelper
         {
             bool onBattery = SystemInformation.PowerStatus.PowerLineStatus != PowerLineStatus.Online;
 
-            if (onBattery)
-                AppConfig.Set("keyboard_brightness_ac", sliderBrightness.Value);
-            else
-                AppConfig.Set("keyboard_brightness", sliderBrightness.Value);
+            InputDispatcher.SetBacklightLevel(onBattery, sliderBrightness.Value);
 
             Aura.ApplyBrightness(sliderBrightness.Value, "Slider");
             sliderBrightness.AccessibleName = Properties.Strings.LaptopBacklight + ": " + sliderBrightness.Value;

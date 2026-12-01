@@ -138,7 +138,7 @@ namespace GHelper.Input
 
             lastLevel = level;
             pendingLevel = -1;
-            Aura.ApplyBrightness(Math.Min(level, InputDispatcher.GetBacklight()), "Ambient");
+            Aura.ApplyBrightness(Math.Min(Aura.LevelFromHid(level), InputDispatcher.GetBacklight()), "Ambient");
         }
     }
 }

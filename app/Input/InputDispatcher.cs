@@ -1099,18 +1099,28 @@ namespace GHelper.Input
         }
 
 
+        // Note the historical naming: "keyboard_brightness_ac" is the battery setting.
+        static string BacklightKey(bool onBattery) => onBattery ? "keyboard_brightness_ac" : "keyboard_brightness";
+
+        /// <summary>Stored backlight level on the extended scale (see Aura.DimSteps). With dim steps on it lives in
+        /// its own key, so the plain 0-3 key keeps meaning the hardware level.</summary>
+        public static int GetBacklightLevel(bool onBattery)
+        {
+            int level = Aura.DimSteps > 0 ? AppConfig.Get(BacklightKey(onBattery) + "_dim", -1) : -1;
+            if (level < 0) level = Aura.LevelFromHid(AppConfig.Get(BacklightKey(onBattery), 1));
+            return Math.Clamp(level, 0, Aura.MaxLevel);
+        }
+
+        public static void SetBacklightLevel(bool onBattery, int level)
+        {
+            if (Aura.DimSteps > 0) AppConfig.Set(BacklightKey(onBattery) + "_dim", level);
+            AppConfig.Set(BacklightKey(onBattery), Aura.HidLevel(level));
+        }
+
         public static int GetBacklight()
         {
-            int backlight_power = AppConfig.Get("keyboard_brightness", 1);
-            int backlight_battery = AppConfig.Get("keyboard_brightness_ac", 1);
             bool onBattery = SystemInformation.PowerStatus.PowerLineStatus != PowerLineStatus.Online;
-
-            int backlight;
-
-            //backlight = onBattery ? Math.Min(backlight_battery, backlight_power) : Math.Max(backlight_battery, backlight_power);
-            backlight = onBattery ? backlight_battery : backlight_power;
-
-            return Math.Max(Math.Min(3, backlight), 0);
+            return GetBacklightLevel(onBattery);
         }
 
         public static void AutoKeyboard()
@@ -1162,22 +1172,17 @@ namespace GHelper.Input
 
         public static void SetBacklight(int delta, bool force = false)
         {
-            int backlight_power = AppConfig.Get("keyboard_brightness", 1);
-            int backlight_battery = AppConfig.Get("keyboard_brightness_ac", 1);
             bool onBattery = SystemInformation.PowerStatus.PowerLineStatus != PowerLineStatus.Online;
 
-            int backlight = onBattery ? backlight_battery : backlight_power;
-            int backlightMax = AppConfig.Get("max_brightness", 3);
+            int backlight = GetBacklightLevel(onBattery);
+            int backlightMax = AppConfig.Get("max_brightness", 3) + Aura.DimSteps;
 
-            if (delta > backlightMax)
+            if (delta > 1) // callers pass 4 to cycle
                 backlight = ++backlight % (backlightMax + 1);
             else
                 backlight = Math.Max(Math.Min(backlightMax, backlight + delta), 0);
 
-            if (onBattery)
-                AppConfig.Set("keyboard_brightness_ac", backlight);
-            else
-                AppConfig.Set("keyboard_brightness", backlight);
+            SetBacklightLevel(onBattery, backlight);
 
             var extraForm = Program.settingsForm.extraForm;
             if (extraForm != null && extraForm.Text != "") extraForm.VisualiseBacklight(backlight);
@@ -1189,8 +1194,10 @@ namespace GHelper.Input
 
             if (!AsusService.IsOSDRunning())
             {
-                string[] backlightNames = new string[] { Properties.Strings.BacklightOff, Properties.Strings.BacklightLow, Properties.Strings.BacklightMid, Properties.Strings.BacklightMax };
-                Program.toast.RunToast(backlightNames[backlight], delta > 0 ? ToastIcon.BacklightUp : ToastIcon.BacklightDown);
+                string[] backlightNames = Aura.DimSteps > 0
+                    ? new string[] { Properties.Strings.BacklightOff, "Dimmest", "Dim", Properties.Strings.BacklightLow, Properties.Strings.BacklightMid, Properties.Strings.BacklightMax }
+                    : new string[] { Properties.Strings.BacklightOff, Properties.Strings.BacklightLow, Properties.Strings.BacklightMid, Properties.Strings.BacklightMax };
+                Program.toast.RunToast(backlightNames[Math.Clamp(backlight, 0, backlightNames.Length - 1)], delta > 0 ? ToastIcon.BacklightUp : ToastIcon.BacklightDown);
             }
 
         }

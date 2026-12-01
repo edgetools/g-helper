@@ -421,8 +421,38 @@ namespace GHelper.USB
             if (!AppConfig.IsSleepBacklight() || !AppConfig.Is("keyboard_sleep")) ApplyBrightness(0, "Sleep");
         }
 
+        // Extra backlight steps below the hardware's "Low": the keyboard only has brightness levels 0-3, but it
+        // scales its light with the Aura colour, so these run at hardware Low with the colour dimmed.
+        // Levels are then 0 off, 1..DimSteps dimmed Low, DimSteps+1.. hardware Low/Mid/Max.
+        static double _colorScale = 1;
+
+        public static int DimSteps => AppConfig.Get("keyboard_dim", (isACPI || isWhite || AppConfig.IsAlly()) ? 0 : 1) == 1 ? 2 : 0;
+
+        public static int MaxLevel => 3 + DimSteps;
+
+        public static int HidLevel(int level) => level <= 0 ? 0 : Math.Min(3, Math.Max(1, level - DimSteps));
+
+        /// <summary>Old 0-3 hardware level to the extended scale.</summary>
+        public static int LevelFromHid(int hid) => hid <= 0 ? 0 : Math.Min(3, hid) + DimSteps;
+
+        static double ScaleFor(int level)
+        {
+            if (level <= 0 || level > DimSteps) return 1;
+            int pct = level == 1 ? AppConfig.Get("keyboard_dim_1", 12) : AppConfig.Get("keyboard_dim_2", 35);
+            return Math.Clamp(pct, 1, 100) / 100.0;
+        }
+
+        static int DimComponent(int c) => c == 0 ? 0 : Math.Max(1, (int)Math.Round(c * _colorScale));
+
+        /// <summary>Keyboard colour scaled for the dimmed steps (never all-black, which means "random" to the Aura).</summary>
+        public static Color Dimmed(Color c) => _colorScale >= 1 ? c : Color.FromArgb(DimComponent(c.R), DimComponent(c.G), DimComponent(c.B));
+
         public static void ApplyBrightness(int brightness, string log = "Backlight")
         {
+            double scale = ScaleFor(brightness);
+            bool rescale = scale != _colorScale;
+            _colorScale = scale;
+
             if (brightness == 0) backlight = false;
 
             DirectBrightness(brightness, log);
@@ -432,12 +462,14 @@ namespace GHelper.USB
             {
                 if (!backlight) initDirect = true;
                 backlight = true;
-                if (Mode == AuraMode.GRADIENT || Mode == AuraMode.CUSTOM) ApplyAura();
+                if (Mode == AuraMode.GRADIENT || Mode == AuraMode.CUSTOM || rescale) ApplyAura();
             }
         }
 
+        /// <param name="brightness">Level on the extended scale (see <see cref="DimSteps"/>).</param>
         public static void DirectBrightness(int brightness, string log)
         {
+            brightness = HidLevel(brightness);
             if (isACPI) Program.acpi.TUFKeyboardBrightness(brightness, log);
             if (AppConfig.IsAlly()) AsusHid.SetFeatureAura([AsusHid.AURA_ID, 0xBA, 0xC5, 0xC4, (byte)brightness]);
             else AsusHid.WriteInput([AsusHid.INPUT_ID, 0xBA, 0xC5, 0xC4, (byte)brightness], log);
@@ -871,6 +903,7 @@ namespace GHelper.USB
 
             if (AppConfig.IsNoDirectRGB())
             {
+                color = Dimmed(color);
                 AsusHid.SetFeatureAura(AuraMessage(AuraMode.AuraStatic, color, color, 0xeb));
                 AsusHid.SetFeatureAura(MESSAGE_SET);
                 return;
@@ -1049,7 +1082,7 @@ namespace GHelper.USB
             PeripheralsProvider.SyncKeyboardsWithAura();
             PeripheralsProvider.SyncHeadsetsWithAura();
 
-            AsusHid.Write(new List<byte[]> { AuraMessage(Mode, _Color1, _Color2, _speed), MESSAGE_SET, MESSAGE_APPLY }, "Aura", AsusHid.MAIN_AURA_PIDS);
+            AsusHid.Write(new List<byte[]> { AuraMessage(Mode, Dimmed(_Color1), Dimmed(_Color2), _speed), MESSAGE_SET, MESSAGE_APPLY }, "Aura", AsusHid.MAIN_AURA_PIDS);
             XGM.LightMode(Mode, _Color1, _Color2, _speed);
 
             if (isACPI)
@@ -1223,7 +1256,7 @@ namespace GHelper.USB
                 PeripheralsProvider.StreamMouseColor(color);
                 PeripheralsProvider.StreamKeyboardColor(color);
                 if (isACPI) Program.acpi.TUFKeyboardRGB(AuraMode.AuraStatic, color, 0xeb, $"TUF RGB GPU {gpuMode}");
-                AsusHid.Write(new List<byte[]> { AuraMessage(AuraMode.AuraStatic, color, color, 0xeb), MESSAGE_APPLY, MESSAGE_SET });
+                AsusHid.Write(new List<byte[]> { AuraMessage(AuraMode.AuraStatic, Dimmed(color), Dimmed(color), 0xeb), MESSAGE_APPLY, MESSAGE_SET });
 
             }
 
@@ -1269,7 +1302,7 @@ namespace GHelper.USB
                 if (AppConfig.IsAlly()) color = ColorDim(color);
                 PeripheralsProvider.StreamMouseColor(color);
                 PeripheralsProvider.StreamKeyboardColor(color);
-                AsusHid.Write(new List<byte[]> { AuraMessage(AuraMode.AuraStatic, color, color, 0xeb), MESSAGE_APPLY, MESSAGE_SET });
+                AsusHid.Write(new List<byte[]> { AuraMessage(AuraMode.AuraStatic, Dimmed(color), Dimmed(color), 0xeb), MESSAGE_APPLY, MESSAGE_SET });
                 if (isACPI) Program.acpi.TUFKeyboardRGB(AuraMode.AuraStatic, color, 0xeb);
             }
 
